@@ -1,0 +1,1509 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de Viaje - Facturas y Horarios</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- jsPDF & jsPDF-AutoTable para generación de PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Notificación Toast Flotante -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Modal para Vista Previa de Factura -->
+    <div id="image-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4" onclick="closeImageModal()">
+        <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                <div>
+                    <h3 id="modal-title" class="font-bold text-slate-800 text-base sm:text-lg">Factura</h3>
+                    <p id="modal-subtitle" class="text-xs text-slate-500"></p>
+                </div>
+                <button onclick="closeImageModal()" class="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 overflow-auto flex-1 flex items-center justify-center bg-slate-100/60">
+                <img id="modal-image" src="" alt="Factura ampliada" class="max-w-full max-h-[70vh] object-contain rounded-lg shadow-sm">
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmación para Nuevo Viaje -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div class="flex items-center gap-3 text-amber-600 mb-3">
+                <div class="p-2.5 bg-amber-100 rounded-xl">
+                    <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-800">¿Empezar un viaje nuevo?</h3>
+            </div>
+            <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                Se borrarán todos los gastos, facturas y registros de horarios actuales para dejar la aplicación limpia. Asegúrate de haber descargado tus PDFs antes.
+            </p>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
+                    Cancelar
+                </button>
+                <button onclick="resetAllData()" class="px-4 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-sm transition-colors">
+                    Limpiar todo
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Barra Superior -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <div class="bg-blue-600 text-white p-2 rounded-xl shadow-sm">
+                    <i data-lucide="briefcase" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <span class="font-bold text-base sm:text-lg tracking-tight text-slate-900 block leading-tight">Control de Viaje</span>
+                    <span class="text-[11px] text-slate-500 hidden sm:block">Facturas y Registro Horario</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="openConfirmModal()" class="flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-xl transition-colors" title="Limpiar todos los datos">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    <span>Nuevo Viaje / Limpiar todo</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- 1. Datos Esenciales del Viaje (Compartidos) -->
+        <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="map-pin" class="w-4 h-4 text-blue-600"></i>
+                    Datos Generales del Viaje
+                </h2>
+                <span class="text-[11px] text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full font-medium">
+                    ✓ Guardado automático
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre del Viajero</label>
+                    <input type="text" id="trip-employee" placeholder="Ej. Carlos Ruiz" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Destino / Motivo</label>
+                    <input type="text" id="trip-destination" placeholder="Ej. Reunión Madrid" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha Inicio</label>
+                    <input type="date" id="trip-start" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha Fin</label>
+                    <input type="date" id="trip-end" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Navegación por Pestañas (Tabs) -->
+        <nav class="grid grid-cols-2 gap-2.5 p-1.5 bg-slate-200/75 rounded-2xl border border-slate-200/80" aria-label="Secciones del viaje">
+            <button type="button" id="tab-btn-expenses" onclick="switchTab('expenses')" class="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all bg-white text-blue-700 shadow-sm">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="receipt" class="w-4 h-4"></i>
+                    <span>Facturas y Gastos</span>
+                </div>
+                <span id="tab-badge-expenses" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                    0 • 0,00 €
+                </span>
+            </button>
+
+            <button type="button" id="tab-btn-hours" onclick="switchTab('hours')" class="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all text-slate-600 hover:text-slate-900">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="clock" class="w-4 h-4"></i>
+                    <span>Registro de Horarios</span>
+                </div>
+                <span id="tab-badge-hours" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600">
+                    0 días • 0h 00m
+                </span>
+            </button>
+        </nav>
+
+        <!-- ========================================================= -->
+        <!-- PESTAÑA 1: FACTURAS Y GASTOS                              -->
+        <!-- ========================================================= -->
+        <div id="section-expenses" class="space-y-6">
+
+            <!-- Resumen Rápido Facturas + Botón PDF Facturas -->
+            <section class="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                <div class="grid grid-cols-2 gap-4 sm:gap-8 flex-1">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total Gastado</p>
+                        <h3 id="summary-total" class="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">0,00 €</h3>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Facturas con Foto</p>
+                        <h3 id="summary-receipts" class="text-xl sm:text-2xl font-bold text-blue-600 mt-0.5">0 / 0</h3>
+                    </div>
+                </div>
+
+                <button id="btn-generate-pdf" onclick="generatePDFReport()" class="flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-xl shadow-sm transition-all shrink-0">
+                    <i data-lucide="file-down" class="w-4 h-4"></i>
+                    <span>Descargar PDF Facturas</span>
+                </button>
+            </section>
+
+            <!-- Formulario y Listado de Gastos -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                <!-- Formulario Añadir Gasto (5 cols) -->
+                <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+                    <h2 class="text-base font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <i data-lucide="plus-circle" class="w-4 h-4 text-blue-600"></i>
+                        Añadir Gasto / Factura
+                    </h2>
+
+                    <form id="expense-form" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha *</label>
+                            <input type="date" id="exp-date" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Concepto / Descripción *</label>
+                            <input type="text" id="exp-concept" required placeholder="Ej. Taxi aeropuerto, Comida, Hotel..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                        </div>
+
+                        <div class="grid grid-cols-12 gap-3">
+                            <div class="col-span-7">
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Importe *</label>
+                                <input type="number" id="exp-amount" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                            </div>
+                            <div class="col-span-5">
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Divisa</label>
+                                <select id="exp-currency" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                                    <option value="EUR" selected>EUR (€)</option>
+                                    <option value="USD">USD ($)</option>
+                                    <option value="GBP">GBP (£)</option>
+                                    <option value="MXN">MXN ($)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Botón grande para Foto / Subir Factura -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Foto de la Factura</label>
+                            <input type="file" id="exp-receipt" accept="image/*" capture="environment" class="hidden" onchange="handleImageUpload(event)">
+                            <label for="exp-receipt" class="flex flex-col items-center justify-center w-full p-4 border-2 border-dashed border-blue-200 rounded-xl bg-blue-50/40 hover:bg-blue-50 hover:border-blue-400 cursor-pointer transition-all active:scale-[0.99]">
+                                <div id="upload-placeholder" class="flex items-center gap-3 text-blue-700 py-1">
+                                    <div class="p-2.5 bg-blue-600 text-white rounded-xl shadow-sm">
+                                        <i data-lucide="camera" class="w-5 h-5"></i>
+                                    </div>
+                                    <div class="text-left">
+                                        <p class="text-sm font-semibold">Subir o Hacer Foto</p>
+                                        <p class="text-xs text-slate-500">Se adjuntará automáticamente al PDF</p>
+                                    </div>
+                                </div>
+
+                                <!-- Vista previa miniatura -->
+                                <div id="upload-preview-container" class="hidden w-full flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-3 overflow-hidden">
+                                        <img id="upload-preview-img" src="" alt="Vista previa" class="w-14 h-14 object-cover rounded-lg border border-slate-200 shrink-0">
+                                        <div class="truncate">
+                                            <p id="upload-filename" class="text-xs font-semibold text-slate-700 truncate">factura.jpg</p>
+                                            <p class="text-xs text-emerald-600 font-medium">✓ Factura lista</p>
+                                        </div>
+                                    </div>
+                                    <button type="button" onclick="clearImageInput(event)" class="p-2.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors" title="Quitar foto">
+                                        <i data-lucide="x" class="w-5 h-5"></i>
+                                    </button>
+                                </div>
+                            </label>
+                        </div>
+
+                        <button type="submit" class="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-semibold text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Guardar Gasto</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Lista de Gastos (7 cols) -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+                        <h2 class="text-base font-bold text-slate-800">Lista de Gastos</h2>
+                        <span id="list-badge" class="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">0 items</span>
+                    </div>
+
+                    <!-- Estado Vacío -->
+                    <div id="empty-state" class="p-10 text-center flex flex-col items-center justify-center">
+                        <div class="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mb-3">
+                            <i data-lucide="file-text" class="w-7 h-7"></i>
+                        </div>
+                        <h3 class="text-sm font-bold text-slate-700">Todavía no has añadido gastos</h3>
+                        <p class="text-xs text-slate-500 max-w-xs mt-1 mb-4">
+                            Rellena los datos y saca una foto a tus tickets. Al terminar, pulsa "Descargar PDF Facturas".
+                        </p>
+                        <button type="button" onclick="loadSampleData()" class="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 rounded-xl transition-colors">
+                            Cargar ejemplo de prueba
+                        </button>
+                    </div>
+
+                    <!-- Tabla de Gastos -->
+                    <div id="expenses-table-wrapper" class="hidden overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <th class="py-3 px-4">Ref / Fecha</th>
+                                    <th class="py-3 px-4">Concepto</th>
+                                    <th class="py-3 px-4">Factura</th>
+                                    <th class="py-3 px-4 text-right">Importe</th>
+                                    <th class="py-3 px-3 text-center"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="expenses-tbody" class="divide-y divide-slate-100 text-sm">
+                                <!-- Filas dinámicas -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- ========================================================= -->
+        <!-- PESTAÑA 2: REGISTRO DE HORARIOS REALIZADOS                -->
+        <!-- ========================================================= -->
+        <div id="section-hours" class="hidden space-y-6">
+
+            <!-- Resumen Rápido Horarios (3 Métricas) + Botón PDF Horarios -->
+            <section class="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 flex-1">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total Horas Trabajadas</p>
+                        <h3 id="hours-summary-total" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">0h 00m <span class="text-xs font-medium text-slate-500">(0,00 h)</span></h3>
+                    </div>
+                    <div class="sm:border-l sm:border-slate-100 sm:pl-5">
+                        <p class="text-xs font-semibold text-amber-600 uppercase tracking-wide flex items-center gap-1">
+                            <span>Total Horas Extras</span>
+                            <span class="text-[10px] font-medium text-slate-400 normal-case">(>8h/día)</span>
+                        </p>
+                        <h3 id="hours-summary-overtime" class="text-lg sm:text-xl font-bold text-amber-600 mt-0.5">+0h 00m <span class="text-xs font-medium text-amber-600/80">(0,00 h)</span></h3>
+                    </div>
+                    <div class="sm:border-l sm:border-slate-100 sm:pl-5">
+                        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Días Registrados</p>
+                        <h3 id="hours-summary-days" class="text-lg sm:text-xl font-bold text-indigo-600 mt-0.5">0 días</h3>
+                    </div>
+                </div>
+
+                <button id="btn-generate-hours-pdf" onclick="generateHoursPDFReport()" class="flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl shadow-sm transition-all shrink-0">
+                    <i data-lucide="file-down" class="w-4 h-4"></i>
+                    <span>Descargar PDF Horarios</span>
+                </button>
+            </section>
+
+            <!-- Formulario y Listado de Horarios -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                <!-- Formulario Añadir Jornada (5 cols) -->
+                <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="clock" class="w-4 h-4 text-indigo-600"></i>
+                            Registrar Jornada
+                        </h2>
+                        <span class="text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                            Base: 8h / día
+                        </span>
+                    </div>
+
+                    <form id="hours-form" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha *</label>
+                            <input type="date" id="hr-date" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Hora Entrada *</label>
+                                <input type="time" id="hr-start" value="08:30" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Hora Salida *</label>
+                                <input type="time" id="hr-end" value="17:30" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                        </div>
+
+                        <!-- Vista previa en vivo: Horas Trabajadas y Horas Extras -->
+                        <div class="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold text-slate-600">Horas Trabajadas (tramo)</span>
+                                <span id="hr-live-preview" class="text-sm font-bold text-indigo-700">9h 00m (9,00 h)</span>
+                            </div>
+                            <div class="pt-2 border-t border-slate-200/70 flex items-center justify-between">
+                                <span class="text-xs font-semibold text-amber-700">Horas Extras (>8h/día)</span>
+                                <span id="hr-overtime-preview" class="text-sm font-bold text-amber-600">+1h 00m (+1,00 h)</span>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-semibold text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Guardar Horario</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Lista de Horarios (7 cols) -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+                        <h2 class="text-base font-bold text-slate-800">Jornadas Registradas</h2>
+                        <span id="hours-list-badge" class="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">0 registros</span>
+                    </div>
+
+                    <!-- Estado Vacío Horarios -->
+                    <div id="hours-empty-state" class="p-10 text-center flex flex-col items-center justify-center">
+                        <div class="w-14 h-14 bg-indigo-50 text-indigo-400 rounded-2xl flex items-center justify-center mb-3">
+                            <i data-lucide="calendar-clock" class="w-7 h-7"></i>
+                        </div>
+                        <h3 class="text-sm font-bold text-slate-700">Sin horarios registrados todavía</h3>
+                        <p class="text-xs text-slate-500 max-w-xs mt-1 mb-4">
+                            Indica tu hora de entrada y salida cada día. Todo lo que supere las 8 horas diarias se calculará automáticamente como horas extras.
+                        </p>
+                        <button type="button" onclick="loadSampleHours()" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3.5 py-2 rounded-xl transition-colors">
+                            Cargar ejemplo de jornadas
+                        </button>
+                    </div>
+
+                    <!-- Tabla de Horarios -->
+                    <div id="hours-table-wrapper" class="hidden overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <th class="py-3 px-4">Fecha</th>
+                                    <th class="py-3 px-3 text-center">Entrada</th>
+                                    <th class="py-3 px-3 text-center">Salida</th>
+                                    <th class="py-3 px-3 text-right">Total Horas</th>
+                                    <th class="py-3 px-3 text-right text-amber-700">Horas Extras</th>
+                                    <th class="py-3 px-2 text-center"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="hours-tbody" class="divide-y divide-slate-100 text-sm">
+                                <!-- Filas dinámicas -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Lógica JavaScript -->
+    <script>
+        const STORAGE_KEY_TRIP = 'simple_travel_trip_v2';
+        const STORAGE_KEY_EXPENSES = 'simple_travel_expenses_v2';
+        const STORAGE_KEY_HOURS = 'simple_travel_hours_v2';
+
+        let tripData = {
+            employee: '',
+            destination: '',
+            startDate: '',
+            endDate: ''
+        };
+
+        let expenses = [];
+        let workLogs = [];
+        let activeTab = 'expenses';
+        let currentUploadedImageBase64 = null;
+
+        const currencySymbols = {
+            'EUR': '€',
+            'USD': '$',
+            'GBP': '£',
+            'MXN': '$'
+        };
+
+        // ==========================================
+        // INICIALIZACIÓN, PESTAÑAS Y PERSISTENCIA
+        // ==========================================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            bindTripInputs();
+            bindHoursLiveCalculation();
+            switchTab(activeTab);
+            renderAll();
+            lucide.createIcons();
+        });
+
+        function switchTab(tabName) {
+            activeTab = tabName === 'hours' ? 'hours' : 'expenses';
+
+            const btnExpenses = document.getElementById('tab-btn-expenses');
+            const btnHours = document.getElementById('tab-btn-hours');
+            const badgeExpenses = document.getElementById('tab-badge-expenses');
+            const badgeHours = document.getElementById('tab-badge-hours');
+            const sectionExpenses = document.getElementById('section-expenses');
+            const sectionHours = document.getElementById('section-hours');
+
+            if (activeTab === 'expenses') {
+                sectionExpenses.classList.remove('hidden');
+                sectionHours.classList.add('hidden');
+
+                btnExpenses.className = 'flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all bg-white text-blue-700 shadow-sm';
+                badgeExpenses.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700';
+
+                btnHours.className = 'flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all text-slate-600 hover:text-slate-900';
+                badgeHours.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600';
+            } else {
+                sectionHours.classList.remove('hidden');
+                sectionExpenses.classList.add('hidden');
+
+                btnHours.className = 'flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all bg-white text-indigo-700 shadow-sm';
+                badgeHours.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700';
+
+                btnExpenses.className = 'flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 py-3 px-4 rounded-xl text-sm font-bold transition-all text-slate-600 hover:text-slate-900';
+                badgeExpenses.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600';
+            }
+
+            lucide.createIcons();
+        }
+
+        function setDefaultDates() {
+            const today = new Date().toISOString().split('T')[0];
+            if (!document.getElementById('trip-start').value) {
+                document.getElementById('trip-start').value = today;
+                tripData.startDate = today;
+            }
+            if (!document.getElementById('trip-end').value) {
+                document.getElementById('trip-end').value = today;
+                tripData.endDate = today;
+            }
+            document.getElementById('exp-date').value = today;
+            document.getElementById('hr-date').value = today;
+        }
+
+        function bindTripInputs() {
+            const empInput = document.getElementById('trip-employee');
+            const destInput = document.getElementById('trip-destination');
+            const startInput = document.getElementById('trip-start');
+            const endInput = document.getElementById('trip-end');
+
+            empInput.value = tripData.employee || '';
+            destInput.value = tripData.destination || '';
+            if (tripData.startDate) startInput.value = tripData.startDate;
+            if (tripData.endDate) endInput.value = tripData.endDate;
+
+            setDefaultDates();
+
+            const syncTrip = () => {
+                tripData = {
+                    employee: empInput.value.trim(),
+                    destination: destInput.value.trim(),
+                    startDate: startInput.value,
+                    endDate: endInput.value
+                };
+                saveToStorage();
+            };
+
+            [empInput, destInput, startInput, endInput].forEach(input => {
+                input.addEventListener('input', syncTrip);
+                input.addEventListener('change', syncTrip);
+            });
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY_TRIP, JSON.stringify(tripData));
+                localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(expenses));
+                localStorage.setItem(STORAGE_KEY_HOURS, JSON.stringify(workLogs));
+            } catch (err) {
+                console.warn('No se pudo guardar en localStorage:', err);
+            }
+        }
+
+        function loadFromStorage() {
+            try {
+                const savedTrip = localStorage.getItem(STORAGE_KEY_TRIP);
+                const savedExpenses = localStorage.getItem(STORAGE_KEY_EXPENSES);
+                const savedHours = localStorage.getItem(STORAGE_KEY_HOURS);
+
+                if (savedTrip) tripData = { ...tripData, ...JSON.parse(savedTrip) };
+                if (savedExpenses) expenses = JSON.parse(savedExpenses) || [];
+                if (savedHours) workLogs = JSON.parse(savedHours) || [];
+            } catch (err) {
+                console.error('Error al cargar datos guardados:', err);
+            }
+        }
+
+        // ==========================================
+        // GESTIÓN DE FACTURAS Y GASTOS
+        // ==========================================
+        function handleImageUpload(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            if (!file.type.startsWith('image/')) {
+                showToast('Selecciona una imagen válida.', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const maxDim = 1200;
+                    let width = img.width;
+                    let height = img.height;
+
+                    if (width > maxDim || height > maxDim) {
+                        if (width > height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    currentUploadedImageBase64 = canvas.toDataURL('image/jpeg', 0.82);
+
+                    document.getElementById('upload-placeholder').classList.add('hidden');
+                    document.getElementById('upload-preview-container').classList.remove('hidden');
+                    document.getElementById('upload-preview-img').src = currentUploadedImageBase64;
+                    document.getElementById('upload-filename').textContent = file.name;
+                    lucide.createIcons();
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearImageInput(event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            currentUploadedImageBase64 = null;
+            const fileInput = document.getElementById('exp-receipt');
+            if (fileInput) fileInput.value = '';
+
+            document.getElementById('upload-preview-container').classList.add('hidden');
+            document.getElementById('upload-placeholder').classList.remove('hidden');
+            document.getElementById('upload-preview-img').src = '';
+            lucide.createIcons();
+        }
+
+        document.getElementById('expense-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+
+            const date = document.getElementById('exp-date').value;
+            const concept = document.getElementById('exp-concept').value.trim();
+            const amount = parseFloat(document.getElementById('exp-amount').value);
+            const currency = document.getElementById('exp-currency').value;
+
+            if (!date || !concept || isNaN(amount) || amount <= 0) {
+                showToast('Completa la fecha, el concepto y un importe válido.', 'error');
+                return;
+            }
+
+            expenses.push({
+                id: Date.now().toString(),
+                date,
+                concept,
+                amount,
+                currency,
+                receiptImage: currentUploadedImageBase64
+            });
+
+            saveToStorage();
+            renderAll();
+
+            document.getElementById('exp-concept').value = '';
+            document.getElementById('exp-amount').value = '';
+            clearImageInput();
+
+            showToast('Gasto guardado correctamente.', 'success');
+        });
+
+        function deleteExpense(id) {
+            expenses = expenses.filter(item => item.id !== id);
+            saveToStorage();
+            renderAll();
+            showToast('Gasto eliminado.', 'info');
+        }
+
+        function loadSampleData() {
+            const today = new Date().toISOString().split('T')[0];
+
+            if (!tripData.employee) {
+                tripData.employee = 'Ana Gómez';
+                document.getElementById('trip-employee').value = tripData.employee;
+            }
+            if (!tripData.destination) {
+                tripData.destination = 'Barcelona';
+                document.getElementById('trip-destination').value = tripData.destination;
+            }
+
+            expenses = [
+                { id: '101', date: today, concept: 'Taxi estación a hotel', amount: 24.50, currency: 'EUR', receiptImage: null },
+                { id: '102', date: today, concept: 'Comida con cliente', amount: 42.80, currency: 'EUR', receiptImage: null }
+            ];
+
+            saveToStorage();
+            renderAll();
+            showToast('Ejemplo de gastos cargado.', 'info');
+        }
+
+        // ==========================================
+        // LÓGICA DE HORARIOS REALIZADOS Y HORAS EXTRAS
+        // ==========================================
+        const STANDARD_DAILY_MINUTES = 480; // 8 horas estándar diarias
+
+        function calculateWorkedMinutes(startStr, endStr) {
+            if (!startStr || !endStr) return 0;
+            const [sH, sM] = startStr.split(':').map(Number);
+            const [eH, eM] = endStr.split(':').map(Number);
+
+            let startTotal = sH * 60 + sM;
+            let endTotal = eH * 60 + eM;
+
+            // Soporta turnos nocturnos que cruzan medianoche
+            if (endTotal < startTotal) {
+                endTotal += 24 * 60;
+            }
+
+            return Math.max(0, endTotal - startTotal);
+        }
+
+        function formatDuration(totalMinutes, includeDecimal = true, withPlusSign = false) {
+            const hrs = Math.floor(totalMinutes / 60);
+            const mins = totalMinutes % 60;
+            const minsStr = mins.toString().padStart(2, '0');
+            const prefix = (withPlusSign && totalMinutes > 0) ? '+' : '';
+
+            if (!includeDecimal) {
+                return `${prefix}${hrs}h ${minsStr}m`;
+            }
+            const decimalStr = (totalMinutes / 60).toLocaleString('es-ES', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+            return `${prefix}${hrs}h ${minsStr}m (${prefix}${decimalStr} h)`;
+        }
+
+        // Calcula horas trabajadas y extras agrupando correctamente por fecha calendario
+        function getEnrichedWorkLogs() {
+            const sorted = [...workLogs].sort((a, b) => {
+                const dateDiff = new Date(a.date) - new Date(b.date);
+                return dateDiff !== 0 ? dateDiff : a.startTime.localeCompare(b.startTime);
+            });
+
+            const accumulatedByDate = {};
+            const dayTotals = {};
+            const dayCounts = {};
+
+            sorted.forEach(log => {
+                const mins = log.workedMinutes ?? log.netMinutes ?? calculateWorkedMinutes(log.startTime, log.endTime);
+                dayTotals[log.date] = (dayTotals[log.date] || 0) + mins;
+                dayCounts[log.date] = (dayCounts[log.date] || 0) + 1;
+            });
+
+            let totalWorkedMinutes = 0;
+            let totalOvertimeMinutes = 0;
+
+            const enrichedLogs = sorted.map(log => {
+                const mins = log.workedMinutes ?? log.netMinutes ?? calculateWorkedMinutes(log.startTime, log.endTime);
+                const prevDayMins = accumulatedByDate[log.date] || 0;
+                const newDayMins = prevDayMins + mins;
+                accumulatedByDate[log.date] = newDayMins;
+
+                // Extras aportados por este registro una vez superados los 480 min diarios
+                const prevOvertime = Math.max(0, prevDayMins - STANDARD_DAILY_MINUTES);
+                const newOvertime = Math.max(0, newDayMins - STANDARD_DAILY_MINUTES);
+                const rowOvertimeMinutes = newOvertime - prevOvertime;
+
+                totalWorkedMinutes += mins;
+                totalOvertimeMinutes += rowOvertimeMinutes;
+
+                return {
+                    ...log,
+                    workedMinutes: mins,
+                    overtimeMinutes: rowOvertimeMinutes,
+                    isMultiShiftDay: dayCounts[log.date] > 1,
+                    dayTotalMinutes: dayTotals[log.date]
+                };
+            });
+
+            return {
+                logs: enrichedLogs,
+                totalWorkedMinutes,
+                totalOvertimeMinutes,
+                uniqueDaysCount: Object.keys(dayTotals).length
+            };
+        }
+
+        function updateLiveHoursPreview() {
+            const dateVal = document.getElementById('hr-date').value;
+            const startVal = document.getElementById('hr-start').value;
+            const endVal = document.getElementById('hr-end').value;
+            const workedMins = calculateWorkedMinutes(startVal, endVal);
+
+            // Si ya hay registros en esa misma fecha, los tiene en cuenta para el cálculo diario
+            const existingMinsOnDate = workLogs
+                .filter(item => item.date === dateVal)
+                .reduce((acc, item) => acc + (item.workedMinutes ?? item.netMinutes ?? calculateWorkedMinutes(item.startTime, item.endTime)), 0);
+
+            const prevOvertime = Math.max(0, existingMinsOnDate - STANDARD_DAILY_MINUTES);
+            const newOvertime = Math.max(0, (existingMinsOnDate + workedMins) - STANDARD_DAILY_MINUTES);
+            const overtimeMins = newOvertime - prevOvertime;
+
+            document.getElementById('hr-live-preview').textContent = formatDuration(workedMins, true, false);
+            const overtimeEl = document.getElementById('hr-overtime-preview');
+            overtimeEl.textContent = overtimeMins > 0
+                ? formatDuration(overtimeMins, true, true)
+                : '0h 00m (0,00 h)';
+            overtimeEl.className = overtimeMins > 0
+                ? 'text-sm font-bold text-amber-600'
+                : 'text-sm font-semibold text-slate-400';
+        }
+
+        function bindHoursLiveCalculation() {
+            ['hr-date', 'hr-start', 'hr-end'].forEach(id => {
+                document.getElementById(id).addEventListener('input', updateLiveHoursPreview);
+            });
+            updateLiveHoursPreview();
+        }
+
+        document.getElementById('hours-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+
+            const date = document.getElementById('hr-date').value;
+            const startTime = document.getElementById('hr-start').value;
+            const endTime = document.getElementById('hr-end').value;
+
+            if (!date || !startTime || !endTime) {
+                showToast('Completa la fecha, hora de entrada y salida.', 'error');
+                return;
+            }
+
+            const workedMinutes = calculateWorkedMinutes(startTime, endTime);
+            if (workedMinutes <= 0) {
+                showToast('La hora de salida debe ser distinta a la de entrada.', 'error');
+                return;
+            }
+
+            workLogs.push({
+                id: Date.now().toString(),
+                date,
+                startTime,
+                endTime,
+                workedMinutes
+            });
+
+            // Ordenar cronológicamente por fecha y hora de entrada
+            workLogs.sort((a, b) => {
+                const dateDiff = new Date(a.date) - new Date(b.date);
+                return dateDiff !== 0 ? dateDiff : a.startTime.localeCompare(b.startTime);
+            });
+
+            saveToStorage();
+            renderAll();
+            updateLiveHoursPreview();
+
+            showToast('Jornada horaria guardada.', 'success');
+        });
+
+        function deleteWorkLog(id) {
+            workLogs = workLogs.filter(item => item.id !== id);
+            saveToStorage();
+            renderAll();
+            updateLiveHoursPreview();
+            showToast('Jornada eliminada.', 'info');
+        }
+
+        function loadSampleHours() {
+            const today = new Date().toISOString().split('T')[0];
+            const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
+            if (!tripData.employee) {
+                tripData.employee = 'Ana Gómez';
+                document.getElementById('trip-employee').value = tripData.employee;
+            }
+            if (!tripData.destination) {
+                tripData.destination = 'Barcelona';
+                document.getElementById('trip-destination').value = tripData.destination;
+            }
+
+            workLogs = [
+                { id: '201', date: yesterday, startTime: '08:00', endTime: '17:30', workedMinutes: 570 }, // 9h 30m -> +1h 30m extras
+                { id: '202', date: today, startTime: '09:00', endTime: '17:00', workedMinutes: 480 }      // 8h 00m -> 0h 00m extras
+            ];
+            saveToStorage();
+            renderAll();
+            updateLiveHoursPreview();
+            showToast('Ejemplo de jornadas cargado.', 'info');
+        }
+
+        // ==========================================
+        // RENDERIZADO DE LA INTERFAZ
+        // ==========================================
+        function formatCurrency(amount, currency = 'EUR') {
+            const symbol = currencySymbols[currency] || currency;
+            const formatted = amount.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            return `${formatted} ${symbol}`;
+        }
+
+        function formatDateShort(dateStr) {
+            if (!dateStr) return '-';
+            const [y, m, d] = dateStr.split('-');
+            return `${d}/${m}/${y}`;
+        }
+
+        function renderAll() {
+            renderExpenses();
+            renderHours();
+        }
+
+        function renderExpenses() {
+            // Resumen superior y badge de pestaña
+            const totalsByCurrency = {};
+            let withPhotoCount = 0;
+
+            expenses.forEach(exp => {
+                const curr = exp.currency || 'EUR';
+                totalsByCurrency[curr] = (totalsByCurrency[curr] || 0) + exp.amount;
+                if (exp.receiptImage) withPhotoCount++;
+            });
+
+            const currKeys = Object.keys(totalsByCurrency);
+            const totalText = currKeys.length === 0
+                ? '0,00 €'
+                : currKeys.map(k => formatCurrency(totalsByCurrency[k], k)).join(' + ');
+
+            document.getElementById('summary-total').textContent = totalText;
+            document.getElementById('summary-receipts').textContent = `${withPhotoCount} / ${expenses.length}`;
+            document.getElementById('list-badge').textContent = `${expenses.length} ${expenses.length === 1 ? 'gasto' : 'gastos'}`;
+            document.getElementById('tab-badge-expenses').textContent = `${expenses.length} • ${totalText}`;
+
+            // Tabla
+            const emptyState = document.getElementById('empty-state');
+            const tableWrapper = document.getElementById('expenses-table-wrapper');
+            const tbody = document.getElementById('expenses-tbody');
+
+            if (expenses.length === 0) {
+                emptyState.classList.remove('hidden');
+                tableWrapper.classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tableWrapper.classList.remove('hidden');
+
+            tbody.innerHTML = expenses.map((exp, index) => {
+                const ref = `#${index + 1}`;
+                const receiptHTML = exp.receiptImage
+                    ? `<button onclick="openImageModal('${exp.id}')" class="inline-flex items-center gap-2 p-1 pr-2.5 bg-blue-50/70 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors">
+                            <img src="${exp.receiptImage}" alt="Ticket" class="w-8 h-8 object-cover rounded">
+                            <span class="text-xs font-semibold text-blue-700">Ver</span>
+                       </button>`
+                    : `<span class="text-xs text-slate-400">Sin foto</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="inline-block text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md mr-1.5">${ref}</span>
+                            <span class="text-xs text-slate-600 font-medium">${formatDateShort(exp.date)}</span>
+                        </td>
+                        <td class="py-3.5 px-4 font-medium text-slate-800">
+                            ${escapeHTML(exp.concept)}
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            ${receiptHTML}
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap text-right font-bold text-slate-900">
+                            ${formatCurrency(exp.amount, exp.currency)}
+                        </td>
+                        <td class="py-3.5 px-3 whitespace-nowrap text-center">
+                            <button onclick="deleteExpense('${exp.id}')" class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors" title="Eliminar">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function renderHours() {
+            const { logs, totalWorkedMinutes, totalOvertimeMinutes, uniqueDaysCount } = getEnrichedWorkLogs();
+
+            const hrs = Math.floor(totalWorkedMinutes / 60);
+            const mins = (totalWorkedMinutes % 60).toString().padStart(2, '0');
+            const decimalStr = (totalWorkedMinutes / 60).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            const otHrs = Math.floor(totalOvertimeMinutes / 60);
+            const otMins = (totalOvertimeMinutes % 60).toString().padStart(2, '0');
+            const otDecimalStr = (totalOvertimeMinutes / 60).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            document.getElementById('hours-summary-total').innerHTML = `${hrs}h ${mins}m <span class="text-xs font-medium text-slate-500">(${decimalStr} h)</span>`;
+            document.getElementById('hours-summary-overtime').innerHTML = `+${otHrs}h ${otMins}m <span class="text-xs font-medium text-amber-600/80">(${otDecimalStr} h)</span>`;
+            document.getElementById('hours-summary-days').textContent = `${uniqueDaysCount} ${uniqueDaysCount === 1 ? 'día' : 'días'}`;
+            document.getElementById('hours-list-badge').textContent = `${logs.length} ${logs.length === 1 ? 'registro' : 'registros'}`;
+            document.getElementById('tab-badge-hours').textContent = `${uniqueDaysCount} ${uniqueDaysCount === 1 ? 'día' : 'días'} • ${hrs}h ${mins}m (+${otHrs}h ${otMins}m ext.)`;
+
+            const emptyState = document.getElementById('hours-empty-state');
+            const tableWrapper = document.getElementById('hours-table-wrapper');
+            const tbody = document.getElementById('hours-tbody');
+
+            if (logs.length === 0) {
+                emptyState.classList.remove('hidden');
+                tableWrapper.classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tableWrapper.classList.remove('hidden');
+
+            tbody.innerHTML = logs.map(log => {
+                const hasOvertime = log.overtimeMinutes > 0;
+                const overtimeBadge = hasOvertime
+                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/80">${formatDuration(log.overtimeMinutes, false, true)}</span>`
+                    : `<span class="text-xs font-medium text-slate-400">0h 00m</span>`;
+
+                const multiShiftNote = log.isMultiShiftDay
+                    ? `<span class="block text-[10px] font-normal text-slate-400">Turno del día</span>`
+                    : '';
+
+                return `
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="py-3.5 px-4 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-700">
+                            ${formatDateShort(log.date)}
+                            ${multiShiftNote}
+                        </td>
+                        <td class="py-3.5 px-3 whitespace-nowrap text-center text-xs sm:text-sm font-medium text-slate-800">
+                            <span class="bg-slate-100 px-2 py-1 rounded-md">${log.startTime}</span>
+                        </td>
+                        <td class="py-3.5 px-3 whitespace-nowrap text-center text-xs sm:text-sm font-medium text-slate-800">
+                            <span class="bg-slate-100 px-2 py-1 rounded-md">${log.endTime}</span>
+                        </td>
+                        <td class="py-3.5 px-3 whitespace-nowrap text-right font-bold text-indigo-700 text-xs sm:text-sm">
+                            ${formatDuration(log.workedMinutes, false, false)}
+                        </td>
+                        <td class="py-3.5 px-3 whitespace-nowrap text-right">
+                            ${overtimeBadge}
+                        </td>
+                        <td class="py-3.5 px-2 whitespace-nowrap text-center">
+                            <button onclick="deleteWorkLog('${log.id}')" class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors" title="Eliminar jornada">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // MODALES Y UTILIDADES
+        // ==========================================
+        function openImageModal(id) {
+            const idx = expenses.findIndex(e => e.id === id);
+            if (idx === -1 || !expenses[idx].receiptImage) return;
+
+            const exp = expenses[idx];
+            document.getElementById('modal-title').textContent = `#${idx + 1} • ${exp.concept}`;
+            document.getElementById('modal-subtitle').textContent = `${formatDateShort(exp.date)} — ${formatCurrency(exp.amount, exp.currency)}`;
+            document.getElementById('modal-image').src = exp.receiptImage;
+            document.getElementById('image-modal').classList.remove('hidden');
+        }
+
+        function closeImageModal() {
+            document.getElementById('image-modal').classList.add('hidden');
+        }
+
+        function openConfirmModal() {
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function resetAllData() {
+            expenses = [];
+            workLogs = [];
+            tripData = { employee: '', destination: '', startDate: '', endDate: '' };
+            localStorage.removeItem(STORAGE_KEY_TRIP);
+            localStorage.removeItem(STORAGE_KEY_EXPENSES);
+            localStorage.removeItem(STORAGE_KEY_HOURS);
+
+            document.getElementById('trip-employee').value = '';
+            document.getElementById('trip-destination').value = '';
+            setDefaultDates();
+            clearImageInput();
+            renderAll();
+            closeConfirmModal();
+            showToast('Lista limpia para un nuevo viaje.', 'success');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-slate-900 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-800',
+                info: 'bg-slate-800 text-white border-blue-500'
+            };
+
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border-l-4 text-xs sm:text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function escapeHTML(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // ==========================================
+        // GENERACIÓN DE PDF LIMPIO (SIN FIRMAS)
+        // ==========================================
+        async function generatePDFReport() {
+            if (expenses.length === 0) {
+                showToast('Añade al menos un gasto antes de descargar el PDF.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btn-generate-pdf');
+            const originalHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Generando...</span>`;
+            lucide.createIcons();
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+                const margin = 15;
+
+                // --- 1. ENCABEZADO LIMPIO ---
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(18);
+                doc.setTextColor(15, 23, 42);
+                doc.text('Informe de Gastos de Viaje', margin, 22);
+
+                // Línea decorativa sutil
+                doc.setDrawColor(37, 99, 235); // Blue 600
+                doc.setLineWidth(0.8);
+                doc.line(margin, 26, pageWidth - margin, 26);
+
+                // --- 2. DATOS DEL VIAJE (Viajero, Destino, Fechas) ---
+                doc.setFillColor(248, 250, 252);
+                doc.setDrawColor(226, 232, 240);
+                doc.setLineWidth(0.3);
+                doc.roundedRect(margin, 32, pageWidth - (margin * 2), 22, 2.5, 2.5, 'FD');
+
+                doc.setFontSize(9.5);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(71, 85, 105);
+                doc.text('Viajero:', margin + 4, 40);
+                doc.text('Destino / Motivo:', margin + 4, 48);
+
+                doc.text('Fechas del viaje:', pageWidth / 2 + 5, 40);
+                doc.text('Facturas adjuntas:', pageWidth / 2 + 5, 48);
+
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(15, 23, 42);
+                doc.text(tripData.employee || '-', margin + 22, 40);
+                doc.text(tripData.destination || '-', margin + 35, 48);
+
+                const dateRange = `${formatDateShort(tripData.startDate)}  al  ${formatDateShort(tripData.endDate)}`;
+                const attachedCount = expenses.filter(e => e.receiptImage).length;
+                doc.text(dateRange, pageWidth / 2 + 36, 40);
+                doc.text(`${attachedCount} de ${expenses.length} gastos`, pageWidth / 2 + 38, 48);
+
+                // --- 3. TABLA DE GASTOS CON FILA DE TOTAL ---
+                const totalsByCurrency = {};
+                expenses.forEach(exp => {
+                    const c = exp.currency || 'EUR';
+                    totalsByCurrency[c] = (totalsByCurrency[c] || 0) + exp.amount;
+                });
+                const totalFormatted = Object.keys(totalsByCurrency)
+                    .map(c => formatCurrency(totalsByCurrency[c], c))
+                    .join(' + ');
+
+                const tableBody = expenses.map((exp, idx) => [
+                    `#${idx + 1}`,
+                    formatDateShort(exp.date),
+                    exp.concept,
+                    formatCurrency(exp.amount, exp.currency)
+                ]);
+
+                // Fila final en negrita con el TOTAL
+                tableBody.push([
+                    { content: 'TOTAL', colSpan: 3, styles: { halign: 'right', fontStyle: 'bold', fillColor: [239, 246, 255], textColor: [30, 58, 138] } },
+                    { content: totalFormatted, styles: { halign: 'right', fontStyle: 'bold', fillColor: [239, 246, 255], textColor: [30, 58, 138] } }
+                ]);
+
+                doc.autoTable({
+                    startY: 60,
+                    head: [['Ref.', 'Fecha', 'Concepto', 'Importe']],
+                    body: tableBody,
+                    theme: 'grid',
+                    headStyles: {
+                        fillColor: [30, 41, 59],
+                        textColor: 255,
+                        fontSize: 9.5,
+                        fontStyle: 'bold'
+                    },
+                    bodyStyles: {
+                        fontSize: 9.5,
+                        textColor: [30, 41, 59],
+                        cellPadding: 3.5
+                    },
+                    alternateRowStyles: {
+                        fillColor: [250, 251, 252]
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 16, fontStyle: 'bold', halign: 'center' },
+                        1: { cellWidth: 28 },
+                        2: { cellWidth: 'auto' },
+                        3: { cellWidth: 34, halign: 'right', fontStyle: 'bold' }
+                    },
+                    margin: { left: margin, right: margin }
+                });
+
+                // --- 4. ANEXO DE FACTURAS (Páginas siguientes) ---
+                const receiptsList = expenses
+                    .map((exp, idx) => ({ ...exp, ref: `#${idx + 1}` }))
+                    .filter(exp => exp.receiptImage);
+
+                if (receiptsList.length > 0) {
+                    doc.addPage();
+
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(14);
+                    doc.setTextColor(15, 23, 42);
+                    doc.text('Anexo: Facturas y Comprobantes', margin, 20);
+
+                    doc.setDrawColor(203, 213, 225);
+                    doc.setLineWidth(0.4);
+                    doc.line(margin, 23, pageWidth - margin, 23);
+
+                    const colWidth = (pageWidth - (margin * 2) - 8) / 2;
+                    const maxImgHeight = 105;
+                    let currentY = 30;
+
+                    for (let i = 0; i < receiptsList.length; i++) {
+                        const item = receiptsList[i];
+                        const isRightCol = i % 2 === 1;
+                        const xPos = isRightCol ? margin + colWidth + 8 : margin;
+
+                        // Salto de página si no cabe la siguiente fila de 2 facturas
+                        if (!isRightCol && i > 0 && currentY + maxImgHeight + 24 > pageHeight - 15) {
+                            doc.addPage();
+                            currentY = 20;
+                        }
+
+                        // Marco limpio de la factura
+                        doc.setDrawColor(226, 232, 240);
+                        doc.setFillColor(248, 250, 252);
+                        doc.roundedRect(xPos, currentY, colWidth, maxImgHeight + 20, 2, 2, 'FD');
+
+                        // Cabecera con Ref, Fecha, Concepto e Importe
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(9.5);
+                        doc.setTextColor(37, 99, 235);
+                        doc.text(`${item.ref}  •  ${formatCurrency(item.amount, item.currency)}`, xPos + 3, currentY + 6.5);
+
+                        doc.setFont('helvetica', 'normal');
+                        doc.setFontSize(8);
+                        doc.setTextColor(71, 85, 105);
+                        const conceptClean = item.concept.length > 34 ? item.concept.substring(0, 31) + '...' : item.concept;
+                        doc.text(`${formatDateShort(item.date)} - ${conceptClean}`, xPos + 3, currentY + 11.5);
+
+                        // Imagen escalada manteniendo proporción
+                        const imgProps = doc.getImageProperties(item.receiptImage);
+                        const availW = colWidth - 6;
+                        const availH = maxImgHeight;
+                        const ratio = Math.min(availW / imgProps.width, availH / imgProps.height);
+                        const drawW = imgProps.width * ratio;
+                        const drawH = imgProps.height * ratio;
+
+                        const imgX = xPos + 3 + (availW - drawW) / 2;
+                        const imgY = currentY + 15 + (availH - drawH) / 2;
+
+                        doc.addImage(item.receiptImage, 'JPEG', imgX, imgY, drawW, drawH);
+
+                        if (isRightCol) {
+                            currentY += maxImgHeight + 26;
+                        }
+                    }
+                }
+
+                // --- 5. NUMERACIÓN DE PÁGINAS SUTIL ---
+                const totalPages = doc.internal.getNumberOfPages();
+                for (let p = 1; p <= totalPages; p++) {
+                    doc.setPage(p);
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(8);
+                    doc.setTextColor(148, 163, 184);
+                    doc.text(`Página ${p} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+                }
+
+                // Nombre limpio del archivo PDF
+                const cleanDest = (tripData.destination || 'Viaje').trim().replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]/g, '_');
+                const cleanDate = tripData.startDate || new Date().toISOString().split('T')[0];
+                doc.save(`Gastos_Viaje_${cleanDest}_${cleanDate}.pdf`);
+
+                showToast('PDF de facturas descargado.', 'success');
+            } catch (err) {
+                console.error('Error al generar PDF:', err);
+                showToast('Error al generar el PDF.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHTML;
+                lucide.createIcons();
+            }
+        }
+
+        // ==========================================
+        // GENERACIÓN DE PDF HORARIOS REALIZADOS
+        // ==========================================
+        async function generateHoursPDFReport() {
+            if (workLogs.length === 0) {
+                showToast('Registra al menos una jornada antes de descargar el PDF.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btn-generate-hours-pdf');
+            const originalHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Generando...</span>`;
+            lucide.createIcons();
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+                const margin = 15;
+
+                const { logs, totalWorkedMinutes, totalOvertimeMinutes, uniqueDaysCount } = getEnrichedWorkLogs();
+
+                // --- 1. ENCABEZADO LIMPIO ---
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(18);
+                doc.setTextColor(15, 23, 42);
+                doc.text('Registro de Horarios y Horas Extras', margin, 22);
+
+                // Línea decorativa Indigo
+                doc.setDrawColor(79, 70, 229);
+                doc.setLineWidth(0.8);
+                doc.line(margin, 26, pageWidth - margin, 26);
+
+                // --- 2. DATOS GENERALES DEL VIAJE ---
+                doc.setFillColor(248, 250, 252);
+                doc.setDrawColor(226, 232, 240);
+                doc.setLineWidth(0.3);
+                doc.roundedRect(margin, 32, pageWidth - (margin * 2), 22, 2.5, 2.5, 'FD');
+
+                doc.setFontSize(9.5);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(71, 85, 105);
+                doc.text('Viajero:', margin + 4, 40);
+                doc.text('Destino / Motivo:', margin + 4, 48);
+
+                doc.text('Fechas del viaje:', pageWidth / 2 + 5, 40);
+                doc.text('Jornada base:', pageWidth / 2 + 5, 48);
+
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(15, 23, 42);
+                doc.text(tripData.employee || '-', margin + 22, 40);
+                doc.text(tripData.destination || '-', margin + 35, 48);
+
+                const dateRange = `${formatDateShort(tripData.startDate)}  al  ${formatDateShort(tripData.endDate)}`;
+                doc.text(dateRange, pageWidth / 2 + 36, 40);
+                doc.text(`8h 00m / día (${uniqueDaysCount} ${uniqueDaysCount === 1 ? 'día' : 'días'})`, pageWidth / 2 + 31, 48);
+
+                // --- 3. RESUMEN EJECUTIVO DE HORAS TRABAJADAS Y HORAS EXTRAS ---
+                const boxGap = 6;
+                const boxWidth = (pageWidth - (margin * 2) - boxGap) / 2;
+                const summaryY = 58;
+
+                // Caja izquierda: Total Horas Trabajadas
+                doc.setFillColor(238, 242, 255); // Indigo 50
+                doc.setDrawColor(199, 210, 254);
+                doc.roundedRect(margin, summaryY, boxWidth, 16, 2, 2, 'FD');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8);
+                doc.setTextColor(67, 56, 202);
+                doc.text('TOTAL HORAS TRABAJADAS', margin + 4, summaryY + 5.5);
+                doc.setFontSize(11);
+                doc.setTextColor(30, 27, 75);
+                doc.text(formatDuration(totalWorkedMinutes, true, false), margin + 4, summaryY + 12.5);
+
+                // Caja derecha: Total Horas Extras
+                const rightBoxX = margin + boxWidth + boxGap;
+                doc.setFillColor(255, 251, 235); // Amber 50
+                doc.setDrawColor(253, 230, 138);
+                doc.roundedRect(rightBoxX, summaryY, boxWidth, 16, 2, 2, 'FD');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(8);
+                doc.setTextColor(180, 83, 9);
+                doc.text('TOTAL HORAS EXTRAS (>8H/DÍA)', rightBoxX + 4, summaryY + 5.5);
+                doc.setFontSize(11);
+                doc.setTextColor(120, 53, 15);
+                const overtimeSummaryText = totalOvertimeMinutes > 0
+                    ? formatDuration(totalOvertimeMinutes, true, true)
+                    : '0h 00m (0,00 h)';
+                doc.text(overtimeSummaryText, rightBoxX + 4, summaryY + 12.5);
+
+                // --- 4. TABLA DE HORARIOS CON HORAS EXTRAS Y TOTALES ---
+                const totalWorkedFormatted = formatDuration(totalWorkedMinutes, true, false);
+                const totalOvertimeFormatted = totalOvertimeMinutes > 0
+                    ? formatDuration(totalOvertimeMinutes, true, true)
+                    : '0h 00m (0,00 h)';
+
+                const tableBody = logs.map(log => [
+                    formatDateShort(log.date),
+                    log.startTime,
+                    log.endTime,
+                    formatDuration(log.workedMinutes, false, false),
+                    log.overtimeMinutes > 0 ? formatDuration(log.overtimeMinutes, false, true) : '0h 00m'
+                ]);
+
+                // Fila final destacada con TOTALES
+                tableBody.push([
+                    {
+                        content: 'TOTALES ACUMULADOS',
+                        colSpan: 3,
+                        styles: {
+                            halign: 'right',
+                            fontStyle: 'bold',
+                            fillColor: [241, 245, 249],
+                            textColor: [15, 23, 42]
+                        }
+                    },
+                    {
+                        content: totalWorkedFormatted,
+                        styles: {
+                            halign: 'right',
+                            fontStyle: 'bold',
+                            fillColor: [238, 242, 255],
+                            textColor: [49, 46, 129]
+                        }
+                    },
+                    {
+                        content: totalOvertimeFormatted,
+                        styles: {
+                            halign: 'right',
+                            fontStyle: 'bold',
+                            fillColor: [255, 251, 235],
+                            textColor: [180, 83, 9]
+                        }
+                    }
+                ]);
+
+                doc.autoTable({
+                    startY: 80,
+                    head: [['Fecha', 'Entrada', 'Salida', 'Horas Trabajadas', 'Horas Extras']],
+                    body: tableBody,
+                    theme: 'grid',
+                    headStyles: {
+                        fillColor: [30, 41, 59],
+                        textColor: 255,
+                        fontSize: 9,
+                        fontStyle: 'bold'
+                    },
+                    bodyStyles: {
+                        fontSize: 9,
+                        textColor: [30, 41, 59],
+                        cellPadding: 3.5
+                    },
+                    alternateRowStyles: {
+                        fillColor: [250, 251, 252]
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 30, fontStyle: 'bold' },
+                        1: { cellWidth: 26, halign: 'center' },
+                        2: { cellWidth: 26, halign: 'center' },
+                        3: { cellWidth: 48, halign: 'right', fontStyle: 'bold' },
+                        4: { cellWidth: 'auto', halign: 'right', fontStyle: 'bold', textColor: [180, 83, 9] }
+                    },
+                    margin: { left: margin, right: margin }
+                });
+
+                // --- 5. NUMERACIÓN DE PÁGINAS SUTIL ---
+                const totalPages = doc.internal.getNumberOfPages();
+                for (let p = 1; p <= totalPages; p++) {
+                    doc.setPage(p);
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(8);
+                    doc.setTextColor(148, 163, 184);
+                    doc.text(`Página ${p} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+                }
+
+                const cleanDest = (tripData.destination || 'Viaje').trim().replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]/g, '_');
+                const cleanDate = tripData.startDate || new Date().toISOString().split('T')[0];
+                doc.save(`Horarios_Viaje_${cleanDest}_${cleanDate}.pdf`);
+
+                showToast('PDF de horarios y horas extras descargado.', 'success');
+            } catch (err) {
+                console.error('Error al generar PDF de horarios:', err);
+                showToast('Error al generar el PDF de horarios.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHTML;
+                lucide.createIcons();
+            }
+        }
+    </script>
+</body>
+</html>
